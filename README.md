@@ -41,7 +41,7 @@ DynamicWind evaluates its ambient wind once per mesh for each of eight 45-degree
 
 A component whose instances are written on the GPU is created without room for that value. All of its instances read the first pose, whatever direction they face. When a wind force takes over an instance, DynamicWind rewrites the value to point at the instance's own simulated pose. With no value to rewrite, the force has no visible effect.
 
-The plugin registers a scene extension with every scene at SM6 or higher. When such a component enters a scene, the extension reserves the value before GPU Scene allocates the instances. After each GPU Scene update, a compute pass writes every instance's yaw range from its transform, rounded the same way DynamicWind rounds it for CPU-added instances. DynamicWind's own passes run later in the frame and overwrite the value for instances a wind force has taken over, so those keep their own motion.
+The plugin registers a scene extension with every scene at SM6 or higher. When such a component enters a scene, the extension reserves the value before GPU Scene allocates the instances. In the GPU Scene update that allocates the instances, and in every later one that rewrites them, such as the spawner's GPU write, a compute pass writes the yaw range of each of the component's instances from its transform, rounded the same way DynamicWind rounds it for CPU-added instances. GPU Scene keeps the value until the instances change again. DynamicWind's own passes run later in the frame and overwrite the value for instances a wind force has taken over, so those keep their own motion, and write the yaw range back when the force lets go.
 
 ## Settings
 
@@ -50,7 +50,7 @@ The plugin has one console variable, `r.GPUSkinnedFoliage.YawBins`, which can be
 | Value | Behavior |
 |---|---|
 | 1 (default) | Every GPU-spawned instance gets the motion for its yaw. |
-| 2 | Every GPU-spawned instance gets the first motion, which is what all of them play without the plugin. Wind forces still move individual instances. Useful for comparing the two. |
+| 2 | Every GPU-spawned instance gets the first motion, which is what all of them play without the plugin. Wind forces still move individual instances. Useful for comparing the two. To hold instances on the first motion after a force lets go of them, the plugin rewrites every instance in every scene update in this mode. |
 | 0 | Components that enter the scene from now on are left as the engine creates them. Components that already have the value keep receiving it, so their instances never read an unwritten value. Regenerate the PCG component to see the engine's behavior. |
 
 ## Wind forces
@@ -59,7 +59,7 @@ DynamicWind's wind forces and push capsules (`UDynamicWindForceComponent`, `UDyn
 
 ## Performance
 
-The plugin adds one compute pass to each scene update that has GPU-spawned DynamicWind instances in it, and no pass otherwise. The pass writes one value per instance, so its cost grows with the instance count. It shows up as `GPUSkinnedFoliageYawBins (N instances)` in `profilegpu`.
+The plugin adds one compute pass to a scene update only when GPU-spawned DynamicWind instances were allocated or rewritten in it, typically when a PCG component generates. The pass writes one value per instance of those components and leaves every other component alone, and frames without such an update have no pass at all. Each thread group of the pass writes a batch of consecutive instances of one component. It shows up as `GPUSkinnedFoliageYawBins (N instances)` in `profilegpu`. With `r.GPUSkinnedFoliage.YawBins` at 2, every instance is rewritten in every scene update.
 
 ## Tests
 
@@ -72,7 +72,6 @@ The GPUSkinnedFoliageTests editor module ships automation specs named `GPUSkinne
 - Only components whose instances are written on the GPU are handled. Instances added on the CPU already get their motion from DynamicWind and are left alone.
 - The plugin uses the renderer's private headers (`ScenePrivate.h`, `SceneExtensions.h`) and depends on how DynamicWind stores its per-instance value. It is tied to the engine version it was built for, and an engine update can break it until the plugin is updated.
 - Scenes below the SM6 feature level, such as DirectX 11, the mobile renderer and mobile preview, are skipped. DynamicWind does not animate anything there either.
-- Every instance is rewritten in every scene update, whether it moved or not.
 
 ## Troubleshooting
 
